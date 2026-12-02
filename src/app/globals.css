@@ -1,0 +1,20 @@
+@import "@fontsource-variable/inter";
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #292929;
+  --color-muted: #454545;
+  --color-accent: #292929;
+  --color-paper: #ffffff;
+  --color-line: #c9c9c9;
+  --color-code: #eeeeee;
+  --font-sans: "Inter Variable", Arial, Helvetica, sans-serif;
+}
+
+body {
+  min-height: 100vh;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
