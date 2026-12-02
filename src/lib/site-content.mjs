@@ -2,6 +2,9 @@ export const defaultSiteSettings = {
   key: "global",
   siteName: "DXT TEST SITE",
   siteDescription: "A place for ideas, stories and inspiration.",
+  languageSwitcherLabel: "Language",
+  englishLanguageName: "English",
+  frenchLanguageName: "Français",
   headerLinks: {
     items: [
       { label: "Home", href: "/" },

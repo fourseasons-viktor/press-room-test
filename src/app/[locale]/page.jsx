@@ -3,13 +3,15 @@ import ContentNotice from "@/components/ContentNotice";
 import PlaceholderImage from "@/components/PlaceholderImage";
 import StoryCard from "@/components/StoryCard";
 import { getArticles, getSiteContent } from "@/lib/contentful";
+import { localizeHref } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
+export default async function HomePage({ params }) {
+  const { locale } = await params;
   const [articleResult, siteContent] = await Promise.all([
-    getArticles(),
-    getSiteContent(),
+    getArticles(locale),
+    getSiteContent(locale),
   ]);
   const { articles } = articleResult;
   const { homePage, settings } = siteContent;
@@ -36,13 +38,13 @@ export default async function HomePage() {
             <div className="mt-3 flex flex-wrap gap-2">
               <Link
                 className="border border-ink bg-ink px-3 py-2 text-[10px] font-medium text-white transition-colors hover:bg-transparent hover:text-ink"
-                href={homePage.heroPrimaryCtaHref}
+                href={localizeHref(homePage.heroPrimaryCtaHref, locale)}
               >
                 {homePage.heroPrimaryCtaLabel}
               </Link>
               <Link
                 className="border border-ink px-3 py-2 text-[10px] font-medium transition-colors hover:bg-ink hover:text-white"
-                href={homePage.heroSecondaryCtaHref}
+                href={localizeHref(homePage.heroSecondaryCtaHref, locale)}
               >
                 {homePage.heroSecondaryCtaLabel}
               </Link>
@@ -63,7 +65,7 @@ export default async function HomePage() {
             </p>
             <Link
               className="border border-ink bg-white px-3 py-2 text-[10px] font-medium transition-colors hover:bg-ink hover:text-white"
-              href={homePage.featureBarCtaHref}
+              href={localizeHref(homePage.featureBarCtaHref, locale)}
             >
               {homePage.featureBarCtaLabel}
             </Link>
@@ -91,7 +93,7 @@ export default async function HomePage() {
             </p>
             <Link
               className="mt-3 inline-flex text-[10px] font-semibold underline-offset-4 hover:text-accent"
-              href={homePage.aboutLinkHref}
+              href={localizeHref(homePage.aboutLinkHref, locale)}
             >
               {homePage.aboutLinkLabel}
               <span aria-hidden="true" className="ml-2">→</span>
@@ -114,7 +116,7 @@ export default async function HomePage() {
             </div>
             <Link
               className="text-[10px] font-medium underline-offset-4 hover:text-accent"
-              href={homePage.galleryLinkHref}
+              href={localizeHref(homePage.galleryLinkHref, locale)}
             >
               {homePage.galleryLinkLabel} <span aria-hidden="true">→</span>
             </Link>
@@ -146,7 +148,7 @@ export default async function HomePage() {
               </h2>
               <Link
                 className="text-[10px] font-medium underline-offset-4 hover:text-accent"
-                href={homePage.articlesBrowseHref}
+                href={localizeHref(homePage.articlesBrowseHref, locale)}
               >
                 {homePage.articlesBrowseLabel}{" "}
                 <span aria-hidden="true">→</span>
@@ -159,6 +161,7 @@ export default async function HomePage() {
                   index={index}
                   key={article.slug}
                   labels={settings}
+                  locale={locale}
                 />
               ))}
             </div>

@@ -3,6 +3,11 @@ import {
   defaultHomePage,
   defaultSiteSettings,
 } from "../src/lib/site-content.mjs";
+import {
+  frenchArticles,
+  frenchHomePage,
+  frenchSiteSettings,
+} from "../src/lib/french-content.mjs";
 
 const spaceId = process.env.CONTENTFUL_SPACE_ID;
 const managementToken = process.env.CONTENTFUL_MANAGEMENT_TOKEN;
@@ -57,11 +62,17 @@ async function request(path, { method = "GET", headers = {}, body } = {}) {
 
   if (!response.ok) {
     const errorCode = result?.sys?.id;
+    const validationErrors = result?.details?.errors
+      ?.map(
+        (validationError) =>
+          `${validationError.name} at ${validationError.path?.join(".") || "entry"}: ${validationError.details || "invalid value"}`,
+      )
+      .join("; ");
     const error = new Error(
       `Contentful API request failed (${response.status}${
         errorCode ? `, ${errorCode}` : ""
       }): ${
-        result?.message || response.statusText
+        validationErrors || result?.message || response.statusText
       }`,
     );
     error.status = response.status;
@@ -77,7 +88,7 @@ function contentTypeFields() {
       id: "title",
       name: "Title",
       type: "Symbol",
-      localized: false,
+      localized: true,
       required: true,
     },
     {
@@ -92,7 +103,7 @@ function contentTypeFields() {
       id: "excerpt",
       name: "Excerpt",
       type: "Text",
-      localized: false,
+      localized: true,
       required: true,
     },
     {
@@ -106,7 +117,7 @@ function contentTypeFields() {
       id: "body",
       name: "Body",
       type: "RichText",
-      localized: false,
+      localized: true,
       required: false,
     },
     {
@@ -114,21 +125,21 @@ function contentTypeFields() {
       name: "Hero image",
       type: "Link",
       linkType: "Asset",
-      localized: false,
+      localized: true,
       required: false,
     },
     {
       id: "author",
       name: "Author",
       type: "Symbol",
-      localized: false,
+      localized: true,
       required: false,
     },
     {
       id: "category",
       name: "Category",
       type: "Symbol",
-      localized: false,
+      localized: true,
       required: false,
     },
     {
@@ -138,11 +149,25 @@ function contentTypeFields() {
       localized: false,
       required: false,
     },
+    {
+      id: "imageDescription",
+      name: "Image description",
+      type: "Text",
+      localized: true,
+      required: false,
+    },
+    {
+      id: "imageCaption",
+      name: "Image caption",
+      type: "Text",
+      localized: true,
+      required: false,
+    },
   ];
 }
 
-function field(id, name, type = "Symbol", required = false) {
-  return { id, name, type, localized: false, required };
+function field(id, name, type = "Symbol", required = false, localized = true) {
+  return { id, name, type, localized, required };
 }
 
 function objectField(id, name) {
@@ -151,9 +176,12 @@ function objectField(id, name) {
 
 function siteSettingsFields() {
   return [
-    field("key", "Key", "Symbol", true),
+    field("key", "Key", "Symbol", true, false),
     field("siteName", "Site name", "Symbol", true),
     field("siteDescription", "Site description", "Text", true),
+    field("languageSwitcherLabel", "Language switcher label"),
+    field("englishLanguageName", "English language name"),
+    field("frenchLanguageName", "French language name"),
     objectField("headerLinks", "Header links"),
     field("headerCtaLabel", "Header call to action"),
     field("headerCtaHref", "Header call to action URL"),
@@ -170,7 +198,7 @@ function siteSettingsFields() {
 
 function homePageFields() {
   return [
-    field("slug", "Slug", "Symbol", true),
+    field("slug", "Slug", "Symbol", true, false),
     field("heroEyebrow", "Hero eyebrow"),
     field("heroTitle", "Hero title", "Text", true),
     field("heroDescription", "Hero description", "Text", true),
@@ -235,18 +263,55 @@ async function ensureContentType(contentTypeId, definition, fields) {
   const incompatibleFields = fields.filter((expected) => {
     const existing = existingFields.get(expected.id);
     return (
-      !existing ||
-      existing.type !== expected.type ||
-      (expected.linkType && existing.linkType !== expected.linkType)
+      (existing && existing.type !== expected.type) ||
+      (existing &&
+        expected.linkType &&
+        existing.linkType !== expected.linkType)
     );
   });
 
   if (incompatibleFields.length > 0) {
     throw new Error(
-      `The existing ${contentTypeId} content type is missing compatible fields: ${incompatibleFields
+      `The existing ${contentTypeId} content type has incompatible fields: ${incompatibleFields
         .map((field) => field.id)
         .join(", ")}. Update it in Contentful before seeding.`,
     );
+  }
+
+  const updatedFields = fields.map((expected) => {
+    const existing = existingFields.get(expected.id);
+    return existing
+      ? {
+          ...existing,
+          ...expected,
+          validations: expected.validations || existing.validations,
+        }
+      : expected;
+  });
+  const expectedIds = new Set(fields.map((field) => field.id));
+  const additionalFields = contentType.fields.filter(
+    (field) => !expectedIds.has(field.id),
+  );
+  const hasFieldChanges =
+    updatedFields.length !== contentType.fields.length ||
+    updatedFields.some((field) => {
+      const existing = existingFields.get(field.id);
+      return !existing || existing.localized !== field.localized;
+    });
+
+  if (hasFieldChanges) {
+    contentType = await request(`/content_types/${contentTypeId}`, {
+      method: "PUT",
+      headers: { "X-Contentful-Version": String(contentType.sys.version) },
+      body: {
+        name: contentType.name,
+        description: contentType.description,
+        displayField: contentType.displayField,
+        fields: [...updatedFields, ...additionalFields],
+      },
+    });
+    contentType.sys.publishedVersion = null;
+    console.log(`Updated localized fields on ${contentTypeId}.`);
   }
 
   if (!contentType.sys.publishedVersion) {
@@ -311,7 +376,25 @@ async function getDefaultLocale() {
   return locale;
 }
 
-async function seedArticle(article, locale) {
+async function ensureFrenchLocale(fallbackCode) {
+  const { items } = await request("/locales");
+  const locale = items.find((item) => item.code === "fr-CA");
+  if (locale) return locale.code;
+
+  await request("/locales", {
+    method: "POST",
+    body: {
+      name: "French (Canada)",
+      code: "fr-CA",
+      fallbackCode,
+      optional: false,
+    },
+  });
+  console.log(`Created the fr-CA locale with fallback to ${fallbackCode}.`);
+  return "fr-CA";
+}
+
+async function seedArticle(article, translation, locale, frenchLocale) {
   const query = new URLSearchParams({
     content_type: "blogPost",
     "fields.slug": article.slug,
@@ -329,14 +412,37 @@ async function seedArticle(article, locale) {
     headers: { "X-Contentful-Content-Type": "blogPost" },
     body: {
       fields: {
-        title: { [locale]: article.title },
+        title: {
+          [locale]: article.title,
+          [frenchLocale]: translation.title,
+        },
         slug: { [locale]: article.slug },
-        excerpt: { [locale]: article.excerpt },
+        excerpt: {
+          [locale]: article.excerpt,
+          [frenchLocale]: translation.excerpt,
+        },
         publishedAt: { [locale]: article.publishedAt },
-        body: { [locale]: richTextDocument(article.body) },
-        author: { [locale]: article.author },
-        category: { [locale]: article.category },
+        body: {
+          [locale]: richTextDocument(article.body),
+          [frenchLocale]: richTextDocument(translation.body),
+        },
+        author: {
+          [locale]: article.author,
+          [frenchLocale]: translation.author,
+        },
+        category: {
+          [locale]: article.category,
+          [frenchLocale]: translation.category,
+        },
         readTime: { [locale]: article.readTime },
+        imageDescription: {
+          [locale]: article.imageDescription,
+          [frenchLocale]: translation.imageDescription,
+        },
+        imageCaption: {
+          [locale]: article.imageCaption,
+          [frenchLocale]: translation.imageCaption,
+        },
       },
     },
   });
@@ -348,7 +454,87 @@ async function seedArticle(article, locale) {
   console.log(`Created and published article: ${article.slug}`);
 }
 
-async function seedSingleEntry(contentTypeId, fieldId, value, fields, locale) {
+async function ensureLocalizedEntry(
+  contentTypeId,
+  fieldId,
+  value,
+  localizedValuesByLocale,
+) {
+  const query = new URLSearchParams({
+    content_type: contentTypeId,
+    [`fields.${fieldId}`]: value,
+    limit: "1",
+  });
+  const { items } = await request(`/entries?${query}`);
+  const entry = items[0];
+
+  if (!entry) {
+    throw new Error(
+      `Could not find ${contentTypeId} entry with ${fieldId} "${value}".`,
+    );
+  }
+
+  const updatedFields = { ...entry.fields };
+  let hasChanges = false;
+
+  for (const [locale, localizedValues] of Object.entries(
+    localizedValuesByLocale,
+  )) {
+    for (const [id, fieldValue] of Object.entries(localizedValues)) {
+      if (fieldValue === undefined) continue;
+
+      const localeValues = { ...(updatedFields[id] || {}) };
+      if (Object.prototype.hasOwnProperty.call(localeValues, locale)) continue;
+
+      localeValues[locale] = fieldValue;
+      updatedFields[id] = localeValues;
+      hasChanges = true;
+    }
+  }
+
+  if (!hasChanges) {
+    console.log(`Skipped existing localized ${contentTypeId} content: ${value}`);
+    return;
+  }
+
+  const updatedEntry = await request(
+    `/entries/${encodeURIComponent(entry.sys.id)}`,
+    {
+      method: "PUT",
+      headers: { "X-Contentful-Version": String(entry.sys.version) },
+      body: { fields: updatedFields },
+    },
+  );
+  await request(
+    `/entries/${encodeURIComponent(updatedEntry.sys.id)}/published`,
+    {
+      method: "PUT",
+      headers: { "X-Contentful-Version": String(updatedEntry.sys.version) },
+    },
+  );
+  console.log(`Published localized ${contentTypeId} content: ${value}`);
+}
+
+function getArticleContent(article) {
+  return {
+    title: article.title,
+    excerpt: article.excerpt,
+    body: richTextDocument(article.body),
+    author: article.author,
+    category: article.category,
+    imageDescription: article.imageDescription,
+    imageCaption: article.imageCaption,
+  };
+}
+
+async function seedSingleEntry(
+  contentTypeId,
+  fieldId,
+  value,
+  fields,
+  locale,
+  additionalLocaleFields = {},
+) {
   const query = new URLSearchParams({
     content_type: contentTypeId,
     [`fields.${fieldId}`]: value,
@@ -367,6 +553,16 @@ async function seedSingleEntry(contentTypeId, fieldId, value, fields, locale) {
       { [locale]: fieldValue },
     ]),
   );
+  for (const [additionalLocale, localeFields] of Object.entries(
+    additionalLocaleFields,
+  )) {
+    for (const [id, fieldValue] of Object.entries(localeFields)) {
+      entryFields[id] = {
+        ...(entryFields[id] || {}),
+        [additionalLocale]: fieldValue,
+      };
+    }
+  }
   const entry = await request("/entries", {
     method: "POST",
     headers: { "X-Contentful-Content-Type": contentTypeId },
@@ -428,6 +624,12 @@ async function ensureArticleLabels(locale) {
 }
 
 async function main() {
+  const locale = await getDefaultLocale();
+  const frenchLocale = await ensureFrenchLocale(locale);
+  const frenchArticlesBySlug = new Map(
+    frenchArticles.map((article) => [article.slug, article]),
+  );
+
   await ensureContentType(
     "blogPost",
     {
@@ -455,10 +657,23 @@ async function main() {
     },
     homePageFields(),
   );
-  const locale = await getDefaultLocale();
 
   for (const article of placeholderArticles) {
-    await seedArticle(article, locale);
+    const frenchArticle = frenchArticlesBySlug.get(article.slug);
+    if (!frenchArticle) {
+      throw new Error(`Missing French translation for article ${article.slug}.`);
+    }
+
+    await seedArticle(article, frenchArticle, locale, frenchLocale);
+    await ensureLocalizedEntry(
+      "blogPost",
+      "slug",
+      article.slug,
+      {
+        [locale]: getArticleContent(article),
+        [frenchLocale]: getArticleContent(frenchArticle),
+      },
+    );
   }
 
   await seedSingleEntry(
@@ -467,6 +682,20 @@ async function main() {
     defaultSiteSettings.key,
     defaultSiteSettings,
     locale,
+    {
+      [frenchLocale]: frenchSiteSettings,
+    },
+  );
+  await ensureLocalizedEntry(
+    "siteSettings",
+    "key",
+    defaultSiteSettings.key,
+    {
+      [locale]: Object.fromEntries(
+        Object.entries(defaultSiteSettings).filter(([id]) => id !== "key"),
+      ),
+      [frenchLocale]: frenchSiteSettings,
+    },
   );
   await seedSingleEntry(
     "homePage",
@@ -474,6 +703,20 @@ async function main() {
     defaultHomePage.slug,
     defaultHomePage,
     locale,
+    {
+      [frenchLocale]: frenchHomePage,
+    },
+  );
+  await ensureLocalizedEntry(
+    "homePage",
+    "slug",
+    defaultHomePage.slug,
+    {
+      [locale]: Object.fromEntries(
+        Object.entries(defaultHomePage).filter(([id]) => id !== "slug"),
+      ),
+      [frenchLocale]: frenchHomePage,
+    },
   );
   await ensureArticleLabels(locale);
 

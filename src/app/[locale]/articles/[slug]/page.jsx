@@ -11,14 +11,15 @@ import {
   getPreviewArticle,
   getSiteContent,
 } from "@/lib/contentful";
+import { getLocaleConfig } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
-function formatDate(date, fallbackLabel) {
+function formatDate(date, fallbackLabel, locale) {
   const value = new Date(date);
   if (Number.isNaN(value.getTime())) return fallbackLabel;
 
-  return new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "long",
     timeZone: "UTC",
@@ -27,8 +28,8 @@ function formatDate(date, fallbackLabel) {
 }
 
 export async function generateMetadata({ params }) {
-  const { slug } = await params;
-  const { article } = await getArticleBySlug(slug);
+  const { slug, locale } = await params;
+  const { article } = await getArticleBySlug(slug, locale);
 
   if (!article) return {};
 
@@ -39,15 +40,15 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function ArticlePage({ params }) {
-  const { slug } = await params;
+  const { slug, locale } = await params;
   const [articleResult, articleList, siteContent] = await Promise.all([
-    getArticleBySlug(slug),
-    getArticles(),
-    getSiteContent(),
+    getArticleBySlug(slug, locale),
+    getArticles(locale),
+    getSiteContent(locale),
   ]);
   const article =
     articleResult.article ||
-    (articleList.isPreview ? getPreviewArticle(slug) : null);
+    (articleList.isPreview ? getPreviewArticle(slug, locale) : null);
 
   if (!article) notFound();
 
@@ -63,6 +64,7 @@ export default async function ArticlePage({ params }) {
   const sections = getArticleSections(article);
   const { settings } = siteContent;
   const { articleLabels } = settings;
+  const localeConfig = getLocaleConfig(locale);
   const relatedArticles = articleList.articles
     .filter((entry) => entry.slug !== article.slug)
     .slice(0, 3);
@@ -75,11 +77,14 @@ export default async function ArticlePage({ params }) {
           aria-label={articleLabels.breadcrumbNavigationLabel}
           className="flex flex-wrap gap-2 pb-3 pt-7 text-[9px] text-ink"
         >
-          <Link className="hover:text-ink" href="/">
+          <Link className="hover:text-ink" href={`/${locale}`}>
             {articleLabels.homeBreadcrumb}
           </Link>
           <span aria-hidden="true">/</span>
-          <Link className="hover:text-ink" href="/#articles">
+          <Link
+            className="hover:text-ink"
+            href={`/${locale}/#articles`}
+          >
             {articleLabels.articlesBreadcrumb}
           </Link>
           <span aria-hidden="true">/</span>
@@ -99,7 +104,11 @@ export default async function ArticlePage({ params }) {
           <p className="mt-2 text-[9px] text-ink">
             {articleLabels.bylinePrefix} {article.author}{" "}
             <span aria-hidden="true">·</span>{" "}
-            {formatDate(article.publishedAt, articleLabels.dateFallback)}{" "}
+            {formatDate(
+              article.publishedAt,
+              articleLabels.dateFallback,
+              localeConfig.htmlLang,
+            )}{" "}
             <span aria-hidden="true">·</span> {article.readTime}{" "}
             {articleLabels.readTimeSuffix}
           </p>
@@ -166,7 +175,7 @@ export default async function ArticlePage({ params }) {
               </p>
               <Link
                 className="mt-3 inline-flex text-[9px] font-semibold underline-offset-2"
-                href="/#articles"
+                href={`/${locale}/#articles`}
               >
                 {articleLabels.browseArticlesLabel}
                 <span aria-hidden="true" className="ml-1">→</span>
@@ -193,6 +202,7 @@ export default async function ArticlePage({ params }) {
                   index={index}
                   key={relatedArticle.slug}
                   labels={settings}
+                  locale={locale}
                 />
               ))}
             </div>

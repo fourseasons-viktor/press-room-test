@@ -2,6 +2,12 @@ import { cache } from "react";
 import { createClient } from "contentful";
 import { placeholderArticles } from "./placeholder-articles.mjs";
 import {
+  frenchArticles,
+  frenchHomePage,
+  frenchSiteSettings,
+} from "./french-content.mjs";
+import { getLocaleConfig } from "./i18n";
+import {
   defaultHomePage,
   defaultSiteSettings,
 } from "./site-content.mjs";
@@ -22,13 +28,29 @@ function createContentfulClient() {
   });
 }
 
-function getPreviewResult(notice, error = null) {
+function getDefaultSiteSettings(locale) {
+  return locale === "fr"
+    ? { ...defaultSiteSettings, ...frenchSiteSettings }
+    : defaultSiteSettings;
+}
+
+function getDefaultHomePage(locale) {
+  return locale === "fr"
+    ? { ...defaultHomePage, ...frenchHomePage }
+    : defaultHomePage;
+}
+
+function getLocaleArticles(locale) {
+  return locale === "fr" ? frenchArticles : placeholderArticles;
+}
+
+function getPreviewResult(notice, locale, error = null) {
   if (error) {
     console.error("Contentful request failed:", error.message);
   }
 
   return {
-    articles: placeholderArticles,
+    articles: getLocaleArticles(locale),
     isPreview: true,
     notice,
   };
@@ -40,59 +62,64 @@ function getAssetUrl(asset) {
   return url.startsWith("//") ? `https:${url}` : url;
 }
 
-function mapSiteSettings(entry) {
-  if (!entry) return defaultSiteSettings;
+function mapSiteSettings(entry, locale) {
+  const defaults = getDefaultSiteSettings(locale);
+  if (!entry) return defaults;
 
   const fields = entry.fields;
   return {
-    ...defaultSiteSettings,
+    ...defaults,
     ...fields,
     headerLinks: {
-      ...defaultSiteSettings.headerLinks,
+      ...defaults.headerLinks,
       ...fields.headerLinks,
       items: Array.isArray(fields.headerLinks?.items)
         ? fields.headerLinks.items
-        : defaultSiteSettings.headerLinks.items,
+        : defaults.headerLinks.items,
     },
     footerLinks: {
-      ...defaultSiteSettings.footerLinks,
+      ...defaults.footerLinks,
       ...fields.footerLinks,
       items: Array.isArray(fields.footerLinks?.items)
         ? fields.footerLinks.items
-        : defaultSiteSettings.footerLinks.items,
+        : defaults.footerLinks.items,
     },
     articleLabels: {
-      ...defaultSiteSettings.articleLabels,
+      ...defaults.articleLabels,
       ...fields.articleLabels,
     },
   };
 }
 
-function mapHomePage(entry) {
-  if (!entry) return defaultHomePage;
+function mapHomePage(entry, locale) {
+  const defaults = getDefaultHomePage(locale);
+  if (!entry) return defaults;
 
   const fields = entry.fields;
   const galleryImages = fields.galleryImages?.items;
 
   return {
-    ...defaultHomePage,
+    ...defaults,
     ...fields,
     heroImageUrl: getAssetUrl(fields.heroImage),
     galleryImages: {
-      ...defaultHomePage.galleryImages,
+      ...defaults.galleryImages,
       ...fields.galleryImages,
       items: Array.isArray(galleryImages)
         ? galleryImages
-        : defaultHomePage.galleryImages.items,
+        : defaults.galleryImages.items,
     },
   };
 }
 
-export const getSiteContent = cache(async function getSiteContent() {
+export const getSiteContent = cache(async function getSiteContent(locale = "en") {
+  const localeConfig = getLocaleConfig(locale);
+  if (!localeConfig) throw new Error(`Unsupported locale: ${locale}`);
+
   if (!isContentfulConfigured()) {
     return {
-      settings: defaultSiteSettings,
-      homePage: defaultHomePage,
+      settings: getDefaultSiteSettings(locale),
+      homePage: getDefaultHomePage(locale),
       notice: "",
     };
   }
@@ -103,19 +130,21 @@ export const getSiteContent = cache(async function getSiteContent() {
       client.getEntries({
         content_type: "siteSettings",
         "fields.key": "global",
+        locale: localeConfig.contentful,
         limit: 1,
       }),
       client.getEntries({
         content_type: "homePage",
         "fields.slug": "home",
+        locale: localeConfig.contentful,
         include: 2,
         limit: 1,
       }),
     ]);
 
     return {
-      settings: mapSiteSettings(settingsResponse.items[0]),
-      homePage: mapHomePage(homePageResponse.items[0]),
+      settings: mapSiteSettings(settingsResponse.items[0], locale),
+      homePage: mapHomePage(homePageResponse.items[0], locale),
       notice: "",
     };
   } catch (error) {
@@ -124,15 +153,21 @@ export const getSiteContent = cache(async function getSiteContent() {
 
     console.error("Contentful site content request failed:", message);
     return {
-      settings: defaultSiteSettings,
-      homePage: defaultHomePage,
-      notice: "Contentful site content could not be reached. Default copy is shown.",
+      settings: getDefaultSiteSettings(locale),
+      homePage: getDefaultHomePage(locale),
+      notice:
+        locale === "fr"
+          ? "Le contenu du site n’a pas pu être chargé depuis Contentful. Le contenu par défaut est affiché."
+          : "Contentful site content could not be reached. Default copy is shown.",
     };
   }
 });
 
-function mapEntry({ fields }) {
-  const fallback = placeholderArticles[0];
+function mapEntry({ fields }, locale) {
+  const fallbackArticles = getLocaleArticles(locale);
+  const fallback =
+    fallbackArticles.find((article) => article.slug === fields.slug) ||
+    fallbackArticles[0];
   const publishedAt =
     fields.publishedAt && !Number.isNaN(Date.parse(fields.publishedAt))
       ? fields.publishedAt
@@ -155,30 +190,37 @@ function mapEntry({ fields }) {
     imageUrl: getAssetUrl(fields.heroImage) || fallback.imageUrl,
     body: fields.body || fallback.body,
     imageDescription:
+      fields.imageDescription ||
       fields.heroImage?.fields?.title ||
       fallback.imageDescription,
     imageCaption:
-      fields.heroImage?.fields?.description || fallback.imageCaption,
+      fields.imageCaption ||
+      fields.heroImage?.fields?.description ||
+      fallback.imageCaption,
   };
 }
 
-export async function getArticles() {
+export async function getArticles(locale = "en") {
+  const localeConfig = getLocaleConfig(locale);
+  if (!localeConfig) throw new Error(`Unsupported locale: ${locale}`);
+
   if (!isContentfulConfigured()) {
-    return getPreviewResult("");
+    return getPreviewResult("", locale);
   }
 
   try {
     const client = createContentfulClient();
     const response = await client.getEntries({
       content_type: "blogPost",
+      locale: localeConfig.contentful,
       order: ["-fields.publishedAt"],
       include: 2,
       limit: 12,
     });
-    const articles = response.items.map(mapEntry);
+    const articles = response.items.map((entry) => mapEntry(entry, locale));
 
     if (articles.length === 0) {
-      return getPreviewResult("");
+      return getPreviewResult("", locale);
     }
 
     return { articles, isPreview: false, notice: "" };
@@ -187,24 +229,31 @@ export async function getArticles() {
       error instanceof Error ? error.message : "Unknown Contentful error";
 
     return getPreviewResult(
-      "Contentful could not be reached. Sample content is shown instead.",
+      locale === "fr"
+        ? "Contentful n’a pas pu être joint. Les articles de démonstration sont affichés."
+        : "Contentful could not be reached. Sample content is shown instead.",
+      locale,
       new Error(message),
     );
   }
 }
 
-export function getPreviewArticle(slug) {
+export function getPreviewArticle(slug, locale = "en") {
+  const fallbackArticles = getLocaleArticles(locale);
   const article =
-    placeholderArticles.find((entry) => entry.slug === slug) ||
-    placeholderArticles[0];
+    fallbackArticles.find((entry) => entry.slug === slug) ||
+    fallbackArticles[0];
 
   return { ...article, slug };
 }
 
-export async function getArticleBySlug(slug) {
+export async function getArticleBySlug(slug, locale = "en") {
+  const localeConfig = getLocaleConfig(locale);
+  if (!localeConfig) throw new Error(`Unsupported locale: ${locale}`);
+
   if (!isContentfulConfigured()) {
     return {
-      article: getPreviewArticle(slug),
+      article: getPreviewArticle(slug, locale),
       isPreview: true,
       notice: "",
     };
@@ -214,12 +263,15 @@ export async function getArticleBySlug(slug) {
     const response = await createContentfulClient().getEntries({
       content_type: "blogPost",
       "fields.slug": slug,
+      locale: localeConfig.contentful,
       include: 2,
       limit: 1,
     });
 
     return {
-      article: response.items[0] ? mapEntry(response.items[0]) : null,
+      article: response.items[0]
+        ? mapEntry(response.items[0], locale)
+        : null,
       isPreview: false,
       notice: "",
     };
@@ -228,9 +280,12 @@ export async function getArticleBySlug(slug) {
       error instanceof Error ? error.message : "Unknown Contentful error";
 
     return {
-      article: getPreviewArticle(slug),
+      article: getPreviewArticle(slug, locale),
       ...getPreviewResult(
-        "Contentful could not be reached. Sample content is shown instead.",
+        locale === "fr"
+          ? "Contentful n’a pas pu être joint. Les articles de démonstration sont affichés."
+          : "Contentful could not be reached. Sample content is shown instead.",
+        locale,
         new Error(message),
       ),
     };

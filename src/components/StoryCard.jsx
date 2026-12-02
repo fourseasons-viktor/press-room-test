@@ -1,7 +1,7 @@
 import Link from "next/link";
 import PlaceholderImage from "./PlaceholderImage";
 
-export default function StoryCard({ article, index = 0, labels }) {
+export default function StoryCard({ article, index = 0, labels, locale }) {
   const imageLabel = `${labels.storyCardImageLabel} ${index + 1}`;
 
   return (
@@ -9,7 +9,7 @@ export default function StoryCard({ article, index = 0, labels }) {
       <Link
         aria-label={`${labels.storyCardReadLabel}: ${article.title}`}
         className="group block focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-        href={`/articles/${article.slug}`}
+        href={`/${locale}/articles/${article.slug}`}
       >
         <PlaceholderImage
           className="aspect-[1.82] w-full transition-opacity group-hover:opacity-80"

@@ -38,11 +38,10 @@ throughout to match the supplied design.
    In Command Prompt, use `set "NODE_USE_SYSTEM_CA=1"` instead. Do not disable
    TLS certificate checks.
 
-   This creates and publishes the `blogPost`, `siteSettings`, and `homePage`
-   content types. It seeds the sample articles and initial site copy from
-   `src/lib/placeholder-articles.mjs` and `src/lib/site-content.mjs`. It skips
-   entries whose slug/key already exists, so rerunning it will not overwrite
-   edits made in Contentful.
+   This creates and publishes the `fr-CA` locale (falling back to `en-US`),
+   enables localization on content fields, and publishes English and French
+   versions of the articles, site settings, and home page. Existing translations
+   are preserved when the script is rerun.
 4. Start the development server:
 
    ```bash
@@ -51,22 +50,23 @@ throughout to match the supplied design.
 
 5. Open [http://localhost:3000](http://localhost:3000).
 
-The header, footer, home page, and article-page labels fetch published
-`siteSettings` and `homePage` entries. Article pages and cards use published
-`blogPost` entries. When credentials or site entries are missing, local sample
-copy is used; Contentful request errors are shown as notices and logged on the
-server. Add a Contentful asset to the home page's `Hero image` field to replace
-the hero placeholder. Gallery images accept image URLs in the `Gallery images`
-object field; the setup script does not upload local image files.
+The site is available at `/en` and `/fr`; `/` redirects to `/en`, and the
+language link switches between translations of the current page. Contentful's
+`en-US` and `fr-CA` locales provide translated `siteSettings`, `homePage`, and
+`blogPost` content. When credentials or entries are missing, local sample copy
+is used; Contentful request errors are shown as notices and logged on the
+server. Add Contentful assets to the home page's `Hero image` and article
+`Hero image` fields to replace the image placeholders. Gallery items accept
+image URLs in the `Gallery images` object field; the setup script does not
+upload local image files.
 
 If your content type or field IDs differ, update the query and mapping in
-`src/lib/contentful.js`. The homepage gallery and hero use designed image
-placeholders until image content is connected.
+`src/lib/contentful.js`.
 
 ## Commands
 
 - `npm run dev` — start the development server
 - `npm run build` — create a production build
 - `npm run start` — serve the production build
-- `npm run contentful:setup` — create the Contentful model and seed sample posts
+- `npm run contentful:setup` — configure locales, models, and bilingual entries
 - `npm run lint` — run ESLint

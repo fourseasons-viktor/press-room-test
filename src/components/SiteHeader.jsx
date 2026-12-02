@@ -1,6 +1,8 @@
 import Link from "next/link";
+import LanguageSwitcher from "./LanguageSwitcher";
+import { localizeHref } from "@/lib/i18n";
 
-export default function SiteHeader({ settings }) {
+export default function SiteHeader({ locale, settings }) {
   const links = settings.headerLinks.items;
 
   return (
@@ -8,7 +10,7 @@ export default function SiteHeader({ settings }) {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-6 py-3 md:px-12">
         <Link
           className="text-[12px] font-bold uppercase tracking-[0.02em]"
-          href="/"
+          href={`/${locale}`}
         >
           {settings.siteName}
         </Link>
@@ -19,7 +21,7 @@ export default function SiteHeader({ settings }) {
           {links.map(({ label, href }) => (
             <Link
               className="transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-              href={href}
+              href={localizeHref(href, locale)}
               key={label}
             >
               {label}
@@ -27,10 +29,11 @@ export default function SiteHeader({ settings }) {
           ))}
           <Link
             className="border border-ink px-3 py-1.5 text-[10px] transition-colors hover:bg-ink hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-            href={settings.headerCtaHref}
+            href={localizeHref(settings.headerCtaHref, locale)}
           >
             {settings.headerCtaLabel}
           </Link>
+          <LanguageSwitcher locale={locale} settings={settings} />
         </nav>
       </div>
     </header>
